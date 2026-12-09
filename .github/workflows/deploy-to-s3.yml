@@ -17,7 +17,9 @@ permissions:
 jobs:
   detect:
     if: github.ref == 'refs/heads/main'
-    runs-on: ubuntu-latest
+    # The company's self-hosted runners (Neil, 9 Dec), not GitHub's paid minutes.
+    runs-on:
+      group: local-runner
     outputs:
       envs: ${{ steps.changed.outputs.envs }}
     steps:
@@ -41,7 +43,8 @@ jobs:
       matrix:
         env: ${{ fromJson(needs.detect.outputs.envs) }}
       fail-fast: false
-    runs-on: ubuntu-latest
+    runs-on:
+      group: local-runner
     permissions:
       contents: read
       id-token: write
@@ -57,6 +60,23 @@ jobs:
           # A delayed/retried run must not restore an older catalog.
           ref: main
           persist-credentials: false
+
+      - name: Check the runner has the tools this publish uses
+        # A self-hosted runner brings only what is installed on it. Stop here, before anything
+        # reaches S3, if one is missing.
+        run: |
+          set -euo pipefail
+          missing=""
+          for tool in git python3 curl aws; do
+            command -v "$tool" >/dev/null 2>&1 || missing="$missing $tool"
+          done
+          if [ -n "$missing" ]; then
+            echo "::error::This runner is missing:$missing"
+            exit 1
+          fi
+          echo "Runner: $(uname -s) $(uname -m)"
+          python3 --version
+          aws --version
 
       - name: Check environment still exists on main
         id: source
